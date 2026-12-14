@@ -901,6 +901,92 @@ app.delete('/api/lich-cham-soc/:maLich', async (req, res) => {
   }
 });
 
+// ===================== THONG_KE =====================
+app.get('/api/thong-ke', async (req, res) => {
+  try {
+    const stats = await withConnection(async (conn) => {
+      const tongQuanRes = await conn.execute(`
+        SELECT
+          (SELECT COUNT(*) FROM KHU_NUOI) AS TONG_KHU_NUOI,
+          (SELECT COUNT(*) FROM LOAI_DONG_VAT) AS TONG_LOAI,
+          (SELECT COUNT(*) FROM DONG_VAT) AS TONG_DONG_VAT,
+          (SELECT COUNT(*) FROM NHAN_VIEN) AS TONG_NHAN_VIEN,
+          (SELECT COUNT(*) FROM LICH_CHAM_SOC) AS TONG_LICH_CHAM_SOC,
+          (SELECT NVL(SUM(DIEN_TICH), 0) FROM KHU_NUOI) AS TONG_DIEN_TICH,
+          (SELECT NVL(SUM(SUC_CHUA), 0) FROM KHU_NUOI) AS TONG_SUC_CHUA,
+          (SELECT NVL(SUM(LUONG), 0) FROM NHAN_VIEN) AS TONG_QUY_LUONG,
+          (SELECT NVL(SUM(CHI_PHI), 0) FROM LICH_CHAM_SOC) AS TONG_CHI_PHI_CHAM_SOC
+        FROM DUAL
+      `);
+
+      const khuNuoiRes = await conn.execute(`
+        SELECT kn.MA_KHU,
+               kn.TEN_KHU,
+               NVL(kn.SUC_CHUA, 0) AS SUC_CHUA,
+               COUNT(dv.MA_DV) AS SO_DONG_VAT,
+               CASE
+                 WHEN NVL(kn.SUC_CHUA, 0) > 0 THEN ROUND(COUNT(dv.MA_DV) * 100 / kn.SUC_CHUA, 1)
+                 ELSE 0
+               END AS TY_LE_LAP_DAY
+        FROM KHU_NUOI kn
+        LEFT JOIN DONG_VAT dv ON dv.MA_KHU = kn.MA_KHU
+        GROUP BY kn.MA_KHU, kn.TEN_KHU, kn.SUC_CHUA
+        ORDER BY SO_DONG_VAT DESC, kn.MA_KHU ASC
+      `);
+
+      const sucKhoeRes = await conn.execute(`
+        SELECT NVL(SUC_KHOE, 'Chưa cập nhật') AS SUC_KHOE,
+               COUNT(*) AS SO_LUONG
+        FROM DONG_VAT
+        GROUP BY NVL(SUC_KHOE, 'Chưa cập nhật')
+        ORDER BY SO_LUONG DESC, SUC_KHOE ASC
+      `);
+
+      const cheDoAnRes = await conn.execute(`
+        SELECT l.CHE_DO_AN,
+               COUNT(DISTINCT l.MA_LOAI) AS SO_LOAI,
+               COUNT(dv.MA_DV) AS SO_DONG_VAT
+        FROM LOAI_DONG_VAT l
+        LEFT JOIN DONG_VAT dv ON dv.MA_LOAI = l.MA_LOAI
+        GROUP BY l.CHE_DO_AN
+        ORDER BY SO_DONG_VAT DESC, l.CHE_DO_AN ASC
+      `);
+
+      const congViecRes = await conn.execute(`
+        SELECT CONG_VIEC,
+               COUNT(*) AS SO_LUOT,
+               NVL(SUM(CHI_PHI), 0) AS TONG_CHI_PHI
+        FROM LICH_CHAM_SOC
+        GROUP BY CONG_VIEC
+        ORDER BY TONG_CHI_PHI DESC, SO_LUOT DESC
+      `);
+
+      const chucVuRes = await conn.execute(`
+        SELECT CHUC_VU,
+               COUNT(*) AS SO_NHAN_VIEN,
+               NVL(SUM(LUONG), 0) AS TONG_LUONG,
+               ROUND(AVG(LUONG), 0) AS LUONG_TRUNG_BINH
+        FROM NHAN_VIEN
+        GROUP BY CHUC_VU
+        ORDER BY TONG_LUONG DESC, CHUC_VU ASC
+      `);
+
+      return {
+        tongQuan: tongQuanRes.rows[0] || {},
+        theoKhuNuoi: khuNuoiRes.rows,
+        theoSucKhoe: sucKhoeRes.rows,
+        theoCheDoAn: cheDoAnRes.rows,
+        theoCongViec: congViecRes.rows,
+        theoChucVu: chucVuRes.rows,
+      };
+    });
+
+    res.json(stats);
+  } catch (err) {
+    handleOracleError(res, err, 'Không thể tải dữ liệu thống kê từ Oracle.');
+  }
+});
+
 app.listen(PORT, () => {
   console.log(`Server đang chạy tại http://localhost:${PORT}`);
 });
